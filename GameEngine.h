@@ -1,165 +1,194 @@
 #ifndef GAME_ENGINE_H
 #define GAME_ENGINE_H
 
-#include <algorithm>
-#include <array>
-#include <chrono>
-#include <iostream>
-#include <vector>
+#include <fstream>
+#include <memory>
+#include <string>
 
-/**
- * Логика игры «Крестики-нолики». Хранит поле и проверяет победы/ничьи.
- */
+#include "ArraySequence.h"
+
 class GameEngine {
+public:
+    enum class GameMode { Classic, Infinite };
+
 private:
     int boardSize;
-    std::vector<char> board; // 'X', 'O' или ' '
+    int initialSize;
+    int winCondition;
+    GameMode mode;
+    std::shared_ptr<ArraySequence<char>> board; // Owned board storage
+
+    bool IsOnEdge(int row, int col) const {
+        return row == 0 || col == 0 || row == boardSize - 1 || col == boardSize - 1;
+    }
+
+    void FillBoard(char value) {
+        for (int i = 0; i < board->GetLength(); ++i) {
+            board->Set(i, value);
+        }
+    }
+
+    void ExpandBoard() {
+        int newSize = boardSize + 2;
+        auto newBoard = std::make_shared<ArraySequence<char>>();
+        newBoard->Resize(newSize * newSize);
+        for (int i = 0; i < newBoard->GetLength(); ++i) {
+            newBoard->Set(i, ' ');
+        }
+        for (int row = 0; row < boardSize; ++row) {
+            for (int col = 0; col < boardSize; ++col) {
+                int srcIdx = row * boardSize + col;
+                int dstIdx = (row + 1) * newSize + (col + 1);
+                newBoard->Set(dstIdx, board->Get(srcIdx));
+            }
+        }
+        boardSize = newSize;
+        board = newBoard;
+    }
 
 public:
-    explicit GameEngine(int size = 3) : boardSize(size), board(size * size, ' ') {}
+    explicit GameEngine(int size = 3, GameMode mode = GameMode::Classic)
+        : boardSize(size),
+          initialSize(size),
+          winCondition(mode == GameMode::Classic ? 3 : 5),
+          mode(mode),
+          board(std::make_shared<ArraySequence<char>>()) {
+        board->Resize(boardSize * boardSize);
+        FillBoard(' ');
+    }
 
-    /**
-     * Сброс поля до пустого состояния.
-     */
     void Reset() {
-        std::fill(board.begin(), board.end(), ' ');
+        boardSize = initialSize;
+        board = std::make_shared<ArraySequence<char>>();
+        board->Resize(boardSize * boardSize);
+        FillBoard(' ');
     }
 
-    /**
-     * Возвращает текущее поле.
-     */
-    const std::vector<char>& GetBoard() const {
-        return board;
-    }
-
-    /**
-     * Размер стороны поля.
-     */
     int GetBoardSize() const {
         return boardSize;
     }
 
-    /**
-     * Печатает поле в консоль в привычном формате.
-     */
-    void PrintBoard() const {
-        for (int row = 0; row < boardSize; ++row) {
-            for (int col = 0; col < boardSize; ++col) {
-                int idx = row * boardSize + col;
-                std::cout << (board[idx] == ' ' ? '.' : board[idx]);
-                if (col != boardSize - 1) std::cout << " | ";
-            }
-            std::cout << "\n";
-            if (row != boardSize - 1) {
-                for (int col = 0; col < boardSize; ++col) {
-                    std::cout << "---";
-                    if (col != boardSize - 1) std::cout << "+";
-                }
-                std::cout << "\n";
-            }
-        }
+    int GetWinCondition() const {
+        return winCondition;
     }
 
-    /**
-     * Проверяет корректность хода и записывает его.
-     */
+    GameMode GetMode() const {
+        return mode;
+    }
+
+    std::shared_ptr<ArraySequence<char>> GetBoard() const {
+        return board;
+    }
+
+    char GetCell(int index) const {
+        return board->Get(index);
+    }
+
+    bool IsValidMove(int index) const {
+        return index >= 0 && index < boardSize * boardSize && board->Get(index) == ' ';
+    }
+
     bool MakeMove(int index, char player) {
         if (!IsValidMove(index)) return false;
-        board[index] = player;
+        board->Set(index, player);
+        if (mode == GameMode::Infinite) {
+            int row = index / boardSize;
+            int col = index % boardSize;
+            if (IsOnEdge(row, col)) {
+                ExpandBoard();
+            }
+        }
         return true;
     }
 
-    /**
-     * Свободна ли клетка и принадлежит ли индекс полю.
-     */
-    bool IsValidMove(int index) const {
-        return index >= 0 && index < boardSize * boardSize && board[index] == ' ';
-    }
-
-    /**
-     * Возвращает все возможные ходы.
-     */
-    std::vector<int> AvailableMoves() const {
-        std::vector<int> moves;
-        for (int i = 0; i < boardSize * boardSize; ++i) {
-            if (board[i] == ' ') moves.push_back(i);
+    ArraySequence<int> AvailableMoves() const {
+        ArraySequence<int> moves;
+        for (int i = 0; i < board->GetLength(); ++i) {
+            if (board->Get(i) == ' ') {
+                moves.Append(i);
+            }
         }
         return moves;
     }
 
-    /**
-     * Проверка победителя: возвращает 'X', 'O' или ' ' если победы нет.
-     */
     char CheckWinner() const {
-        return CheckWinnerForBoard(board, boardSize);
+        return CheckWinnerForBoard(*board, boardSize, winCondition);
     }
 
-    /**
-     * Проверка ничьей: нет победителя и нет пустых клеток.
-     */
     bool IsDraw() const {
-        return CheckWinner() == ' ' && AvailableMoves().empty();
+        return CheckWinner() == ' ' && AvailableMoves().GetLength() == 0;
     }
 
-    /**
-     * Статическая функция проверки победы по произвольной доске (нужна для бота).
-     */
-    static char CheckWinnerForBoard(const std::vector<char>& boardState, int size) {
-        // Строки
+    static char CheckWinnerForBoard(const ArraySequence<char>& boardState, int size, int winLength) {
+        if (size <= 0 || boardState.GetLength() < size * size) return ' ';
+
+        auto checkDirection = [&](int row, int col, int dRow, int dCol, char player) {
+            for (int step = 1; step < winLength; ++step) {
+                int r = row + step * dRow;
+                int c = col + step * dCol;
+                if (r < 0 || c < 0 || r >= size || c >= size) return false;
+                if (boardState.Get(r * size + c) != player) return false;
+            }
+            return true;
+        };
+
         for (int row = 0; row < size; ++row) {
-            char first = boardState[row * size];
-            if (first == ' ') continue;
-            bool ok = true;
-            for (int col = 1; col < size; ++col) {
-                if (boardState[row * size + col] != first) {
-                    ok = false;
-                    break;
-                }
-            }
-            if (ok) return first;
-        }
+            for (int col = 0; col < size; ++col) {
+                char current = boardState.Get(row * size + col);
+                if (current == ' ') continue;
 
-        // Столбцы
-        for (int col = 0; col < size; ++col) {
-            char first = boardState[col];
-            if (first == ' ') continue;
-            bool ok = true;
-            for (int row = 1; row < size; ++row) {
-                if (boardState[row * size + col] != first) {
-                    ok = false;
-                    break;
-                }
+                if (col + winLength <= size && checkDirection(row, col, 0, 1, current)) return current;
+                if (row + winLength <= size && checkDirection(row, col, 1, 0, current)) return current;
+                if (row + winLength <= size && col + winLength <= size && checkDirection(row, col, 1, 1, current)) return current;
+                if (row + winLength <= size && col - winLength + 1 >= 0 && checkDirection(row, col, 1, -1, current)) return current;
             }
-            if (ok) return first;
-        }
-
-        // Главная диагональ
-        char mainDiag = boardState[0];
-        if (mainDiag != ' ') {
-            bool ok = true;
-            for (int i = 1; i < size; ++i) {
-                if (boardState[i * size + i] != mainDiag) {
-                    ok = false;
-                    break;
-                }
-            }
-            if (ok) return mainDiag;
-        }
-
-        // Побочная диагональ
-        char secDiag = boardState[size - 1];
-        if (secDiag != ' ') {
-            bool ok = true;
-            for (int i = 1; i < size; ++i) {
-                if (boardState[i * size + (size - 1 - i)] != secDiag) {
-                    ok = false;
-                    break;
-                }
-            }
-            if (ok) return secDiag;
         }
 
         return ' ';
+    }
+
+    void SaveGame(std::string filename) const {
+        std::ofstream out(filename + ".sav");
+        if (!out) return;
+        out << boardSize << " " << (mode == GameMode::Classic ? 0 : 1) << "\n";
+        for (int i = 0; i < board->GetLength(); ++i) {
+            char cell = board->Get(i);
+            out << (cell == ' ' ? '_' : cell);
+        }
+        out << "\n";
+    }
+
+    bool LoadGame(std::string filename) {
+        std::ifstream in(filename + ".sav");
+        if (!in) {
+            return false;
+        }
+
+        int size = 0;
+        int modeValue = 0;
+        std::string cells;
+
+        if (!(in >> size)) return false;
+        if (!(in >> modeValue)) {
+            modeValue = static_cast<int>(mode);
+            in.clear();
+        }
+        in >> std::ws;
+        if (!(in >> cells)) return false;
+
+        mode = modeValue == 1 ? GameMode::Infinite : GameMode::Classic;
+        boardSize = size;
+        initialSize = (mode == GameMode::Infinite ? 3 : size);
+        winCondition = mode == GameMode::Classic ? 3 : 5;
+
+        board = std::make_shared<ArraySequence<char>>();
+        board->Resize(boardSize * boardSize);
+        FillBoard(' ');
+        for (int i = 0; i < board->GetLength() && i < static_cast<int>(cells.size()); ++i) {
+            char cell = (cells[i] == '_') ? ' ' : cells[i];
+            board->Set(i, cell);
+        }
+        return true;
     }
 };
 

@@ -41,6 +41,14 @@ public:
     ~ArraySequence() {
         delete array;
     }
+
+    ArraySequence<T>& operator=(const ArraySequence<T>& other) {
+        if (this != &other) {
+            delete array;
+            array = new DynamicArray<T>(*other.array);
+        }
+        return *this;
+    }
     
     // Декомпозиция
     T& GetFirst() override {
@@ -52,6 +60,10 @@ public:
     }
     
     T& Get(int index) override {
+        return array->Get(index);
+    }
+
+    const T& Get(int index) const {
         return array->Get(index);
     }
     
@@ -67,6 +79,10 @@ public:
     }
     
     int GetLength() override {
+        return array->GetSize();
+    }
+
+    int GetLength() const {
         return array->GetSize();
     }
     

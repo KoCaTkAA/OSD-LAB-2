@@ -1,20 +1,19 @@
 #ifndef TREE_H
 #define TREE_H
-
+// wxwidgets
 #include "ArraySequence.h"
 #include <stack>
 #include <vector>
 
 /**
- * Класс обобщенного дерева, где каждый узел хранит значение и последовательность дочерних узлов.
- * Список детей хранится в ArraySequence<Tree<T>*> согласно требованию методички.
+ * Класс обобщенного дерева, где каждый узел хранит значение и последовательность дочерних узлов
+ * Список детей хранится в ArraySequence
  */
 template <typename T>
 class Tree {
 public:
-    /**
-     * Итератор прямого обхода (pre-order). Хранит стек узлов, которые предстоит посетить.
-     */
+
+    //Итератор прямого обхода
     class PreOrderIterator {
     public:
         PreOrderIterator() = default;
@@ -23,18 +22,18 @@ public:
                 nodes.push(root);
             }
         }
-
+        
         T& operator*() {
             return nodes.top()->value;
         }
-
+        
         PreOrderIterator& operator++() {
             if (nodes.empty()) {
                 return *this;
             }
             Tree<T>* current = nodes.top();
             nodes.pop();
-            // Добавляем детей в стек в обратном порядке, чтобы при pop соблюдался левосторонний обход.
+            // Добавляем детей в стек в обратном порядке, чтобы соблюдался левосторонний обход
             for (int i = current->children.GetLength() - 1; i >= 0; --i) {
                 nodes.push(current->children.Get(i));
             }
@@ -42,33 +41,31 @@ public:
         }
 
         bool operator!=(const PreOrderIterator& other) const {
-            // Для end-итератора стек пуст. Сравнение с другим итератором сводится к пустоте стека.
             bool emptyThis = nodes.empty();
             bool emptyOther = other.nodes.empty();
             return emptyThis != emptyOther || (!emptyThis && !emptyOther && nodes.top() != other.nodes.top());
         }
 
     private:
-        std::stack<Tree<T>*> nodes;
+        std::stack<Tree<T>*> nodes;         // стек узлов, которые предстоит посетить.
     };
 
 private:
-    T value;
-    ArraySequence<Tree<T>*> children;
+    T value;                                    // значение узла
+    ArraySequence<Tree<T>*> children;           // массив указателей на дочерние
 
 public:
     explicit Tree(const T& val) : value(val), children() {}
 
+    // Рекурсивно уничтожаем дочерние узлы.
     ~Tree() {
-        // Рекурсивно уничтожаем дочерние узлы.
         for (int i = 0; i < children.GetLength(); ++i) {
             delete children.Get(i);
         }
     }
 
-    /**
-     * Возвращает ссылку на значение в узле.
-     */
+
+    //Возвращает ссылку на значение в узле.
     T& GetValue() {
         return value;
     }
@@ -87,24 +84,21 @@ public:
         return node;
     }
 
-    /**
-     * Добавляет уже созданный узел в список детей.
-     */
+    
+    // Добавляет уже созданный узел в список детей.
     Tree<T>* AddChild(Tree<T>* node) {
         children.Append(node);
         return node;
     }
 
-    /**
-     * Возвращает количество дочерних узлов.
-     */
+    
+    // Возвращает количество дочерних узлов.
     int ChildrenCount() {
         return children.GetLength();
     }
 
-    /**
-     * Возвращает указатель на последовательность детей (не передает владение).
-     */
+    
+    // Возвращает указатель на последовательность детей (не передает владение).
     ArraySequence<Tree<T>*>* GetChildren() {
         return &children;
     }
